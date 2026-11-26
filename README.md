@@ -119,7 +119,7 @@ The first time you run `init`, or the first time the server handles a tool call 
 ## Test
 
 ```bash
-node --test test/
+node --test test/*.test.mjs
 npx -y @caelaralabs/shield-mcp --help
 ```
 
