@@ -1,5 +1,7 @@
 # @caelaralabs/shield-mcp
 
+[![caelara-labs/shield-mcp MCP server](https://glama.ai/mcp/servers/caelara-labs/shield-mcp/badges/score.svg)](https://glama.ai/mcp/servers/caelara-labs/shield-mcp)
+
 **Caelara Shield by Caelara Labs: pre-execution security screening MCP server.** Powered by Caelara Labs (https://caelaralabs.com).
 
 A stdio [Model Context Protocol](https://modelcontextprotocol.io) server that lets an agent check what it is about to do before anything is signed or sent. It screens:
