@@ -6,7 +6,7 @@
 
 import { createKeyResolver, REFILL } from './fuel.mjs'
 
-export const SERVER_INFO = { name: 'caelara-shield', version: '1.6.2' }
+export const SERVER_INFO = { name: 'caelara-shield', version: '1.6.3' }
 const CLEARANCE = /^[0-9a-f]{64}$/
 export const DEFAULT_BASE_URL = 'https://shield.caelaralabs.com'
 // The network gateway that serves POST /v1/guard/spend-check (CAELARA_EDGE_URL overrides it).
@@ -35,7 +35,7 @@ export const TOOLS = [
       type: 'object',
       properties: {
         system_prompt: { type: 'string', description: 'Your system prompt or instructions (max 200000 characters)' },
-        tools: { type: 'array', description: 'Tool names or { name, description } objects you will load (max 64)', items: {} },
+        tools: { type: 'array', description: 'Tool names or { name, description } objects you will load (max 64)', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { name: { type: 'string' }, description: { type: 'string' } }, required: ['name'], additionalProperties: true }] } },
         agent: { type: 'string', description: 'A label for this agent (max 100 characters)' },
       },
     },

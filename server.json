@@ -3,7 +3,7 @@
   "name": "com.caelaralabs/shield",
   "title": "Caelara Shield",
   "description": "Pre-execution checks for prompts, links and agent actions. Heuristic screening — will miss attacks.",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "websiteUrl": "https://getshield.caelaralabs.com",
   "remotes": [
     {
@@ -16,7 +16,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@caelaralabs/shield-mcp",
-      "version": "1.6.2",
+      "version": "1.6.3",
       "transport": {
         "type": "stdio"
       },

@@ -276,7 +276,14 @@ test('a 402 answer becomes a readable payment_required result with price and key
 test('the five existing tool listings are unchanged by the pre-spend tool (snapshot)', async () => {
   const { createHash } = await import('node:crypto')
   const five = JSON.stringify(TOOLS.slice(0, 5))
-  assert.equal(createHash('sha256').update(five).digest('hex'), '671086970a153abd573d3a6241f28efd6040ae060f7137584c660541bc37bf36')
+  // Updated in 1.6.3: shield_preflight's tools.items now declares its two forms (a name, or a { name, description } object).
+  // With items set back to {} the listing hashes to the 1.6.2 pin, so nothing else changed.
+  assert.equal(createHash('sha256').update(five).digest('hex'), '7a9f5f9ff0400d9a235a0e1680283259cd9687ce24d66169ff4562bd70df8d65')
+  const asBefore = structuredClone(TOOLS.slice(0, 5)); asBefore.find((t) => t.name === 'shield_preflight').inputSchema.properties.tools.items = {}
+  assert.equal(createHash('sha256').update(JSON.stringify(asBefore)).digest('hex'), '671086970a153abd573d3a6241f28efd6040ae060f7137584c660541bc37bf36')
+  // Both forms stay accepted.
+  const items = TOOLS.find((t) => t.name === 'shield_preflight').inputSchema.properties.tools.items
+  assert.deepEqual(items.anyOf.map((x) => x.type), ['string', 'object'])
 })
 
 test('shield_check_expenditure posts the spend intent to the network gateway; it never pays and says so', async () => {

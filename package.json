@@ -1,6 +1,6 @@
 {
   "name": "@caelaralabs/shield-mcp",
-  "version": "1.6.2",
+  "version": "1.6.3",
   "mcpName": "com.caelaralabs/shield",
   "description": "Stdio MCP server for Caelara Shield by Caelara Labs: pre-execution security screening for agents. Prompt and output screening, SSRF-guarded fetch, and token and transaction screening. Stateless, zero runtime dependencies.",
   "type": "module",
