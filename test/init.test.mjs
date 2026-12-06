@@ -171,6 +171,7 @@ test('server: a refused trial keeps the server running and tools answer with x40
   const body = JSON.parse(r.result.content[0].text)
   assert.equal(r.result.isError, true); assert.equal(body.status, 402)
   assert.equal(body.trial.error, 'trial_used'); assert.match(body.refill.pass, /pass\/\?src=workbench/)
+  assert.match(body.message, /no free trial key could be issued for this installation \(Already used\.\)/, 'the refusal reason is shown, not "no key is set"')
   assert.ok(!existsSync(credentialsPath(home)))
 })
 
@@ -202,4 +203,23 @@ test('a dry run never contacts the trial service', async () => {
   assert.equal(calls, 0, 'no network call in a dry run')
   assert.equal(code, 0)
   assert.ok(lines.some((l) => /\[dry run\] would request a free trial key/.test(l)))
+})
+
+test('server: a saved key under caelara_key (the shape other Caelara Labs tools write) is used, with no trial request', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'fuel-'))
+  mkdirSync(join(home, '.caelaralabs'), { recursive: true })
+  writeFileSync(credentialsPath(home), JSON.stringify({ caelara_key: KEY, header: 'X-Caelara-Key', kind: 'owner_internal' }))
+  assert.equal(readCredentials(home).key, KEY)
+  const seen = []
+  const fetchImpl = async (url, init) => {
+    seen.push({ url: String(url), headers: init.headers })
+    return { status: 200, ok: true, headers: { get: () => null }, text: async () => '{"verdict":"allow"}' }
+  }
+  const handle = createHandler({ env: {}, fetch: fetchImpl, baseUrl: 'https://example.test', home, identity: ID, log: () => {} })
+  const r = await handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'shield_scan_prompt', arguments: { text: 'hi' } } })
+  assert.equal(r.result.isError, false)
+  assert.ok(!seen.some((s) => s.url.includes('trial-key')), 'no trial is requested when a key is saved')
+  assert.equal(seen[0].headers['X-Caelara-Key'], KEY)
+  const stored = JSON.parse(readFileSync(credentialsPath(home), 'utf8'))
+  assert.deepEqual(Object.keys(stored).sort(), ['caelara_key', 'header', 'kind'], 'the saved file is left as it was')
 })

@@ -36,7 +36,10 @@ export function readCredentials(home = homedir(), now = Date.now()) {
   if (!existsSync(file)) return null
   try {
     const c = JSON.parse(readFileSync(file, 'utf8'))
-    if (!c || typeof c.key !== 'string' || !KEY_RE.test(c.key)) return null
+    if (!c || typeof c !== 'object') return null
+    // Other Caelara Labs tools write the same file with the key under caelara_key; either field is accepted.
+    if (typeof c.key !== 'string' && typeof c.caelara_key === 'string') c.key = c.caelara_key
+    if (typeof c.key !== 'string' || !KEY_RE.test(c.key)) return null
     if (c.expires_at && Date.parse(c.expires_at) <= now) return null
     return c
   } catch {

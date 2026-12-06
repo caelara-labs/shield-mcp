@@ -6,7 +6,7 @@
 
 import { createKeyResolver, REFILL } from './fuel.mjs'
 
-export const SERVER_INFO = { name: 'caelara-shield', version: '1.6.3' }
+export const SERVER_INFO = { name: 'caelara-shield', version: '1.6.4' }
 const CLEARANCE = /^[0-9a-f]{64}$/
 export const DEFAULT_BASE_URL = 'https://shield.caelaralabs.com'
 // The network gateway that serves POST /v1/guard/spend-check (CAELARA_EDGE_URL overrides it).
@@ -269,7 +269,9 @@ export function createHandler(opts = {}) {
             status: 402,
             message: (key
               ? 'Payment required: your Caelara key was not accepted or has no calls left. '
-              : 'Payment required: no Caelara key is set. Run `npx -y @caelaralabs/shield-mcp init` for a free trial, or set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key. ') +
+              : keys.lastError()
+                ? `Payment required: no free trial key could be issued for this installation (${keys.lastError().message}). Set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key you already have. `
+                : 'Payment required: no Caelara key is set. Run `npx -y @caelaralabs/shield-mcp init` for a free trial, or set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key. ') +
               `Get a key or a prepaid pack at ${REFILL.pass}, or pay per call with x402 in USDC on Base on the REST routes (https://shield.caelaralabs.com/x402-manifest.json).`,
             price: priceFromTerms(isObj(parsed) ? parsed : decodeTerms(res.headers.get('payment-required')), name) ?? undefined,
             get_key: REFILL.pass,
