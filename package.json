@@ -32,10 +32,5 @@
   ],
   "license": "MIT",
   "author": "Caelara Labs <ops@caelaralabs.com>",
-  "homepage": "https://caelaralabs.com",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/caelara-labs/shield-mcp.git"
-  },
-  "bugs": "https://github.com/caelara-labs/shield-mcp/issues"
+  "homepage": "https://caelaralabs.com"
 }
