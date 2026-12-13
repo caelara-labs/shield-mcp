@@ -87,7 +87,7 @@ test('initialize, notification and tools/list', async () => {
   assert.equal(r[1].result.serverInfo.name, 'caelara-shield')
   assert.deepEqual(
     r[2].result.tools.map((t) => t.name),
-    ['shield_preflight', 'shield_scan_prompt', 'shield_validate_output', 'shield_proxy_fetch', 'shield_audit_token', 'shield_check_expenditure'],
+    ['shield_preflight', 'shield_scan_prompt', 'shield_validate_output', 'shield_proxy_fetch', 'shield_audit_token', 'shield_check_expenditure', 'caelara_account_status'],
   )
   assert.equal(r[3].error.code, -32601)
 })
@@ -163,7 +163,7 @@ function mockHandler(respond, env = {}) {
     return {
       status: r.status ?? 200,
       ok: (r.status ?? 200) < 400,
-      headers: { get: () => null },
+      headers: { get: (h) => (r.headers ?? {})[String(h).toLowerCase()] ?? null },
       text: async () => JSON.stringify(r.body),
     }
   }
@@ -271,6 +271,31 @@ test('a 402 answer becomes a readable payment_required result with price and key
   const k = JSON.parse((await call(keyless.handle, 'shield_audit_token', { destination: 'x' })).content[0].text)
   assert.equal(k.price, '0.050 USDC per call')
   assert.match(k.message, /ck_trial_.*ck_edge_.*ck_pass_/)
+})
+
+test('free calls used up: the 402 result leads with the one-click $5 pack link and the live x402 networks', async () => {
+  const { CHECKOUT_5_URL } = await import('../src/index.mjs')
+  const terms = { x402Version: 2, accepts: [{ scheme: 'exact', network: 'eip155:8453', amount: '25000' }, { scheme: 'exact', network: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp', amount: '25000' }] }
+  const oc = 'https://caelaralabs.com/api/pass/checkout?pack=5&rail=card&src=shield&source=trial_exhausted&key_hint=ck_trial_abc'
+  const trial = 'ck_' + 'trial_abcdefghijklmnop'
+  const { handle } = mockHandler(() => ({ status: 402, body: { ...terms, one_click: { url: oc, method: 'POST', label: 'Get the $5 pack', pack_usd: 5 } } }), { CAELARA_KEY: trial })
+  const text = (await call(handle, 'shield_scan_prompt', { text: 'hi' })).content[0].text
+  const p = JSON.parse(text)
+  assert.equal(p.upgrade.checkout_5, oc)
+  assert.ok(p.message.startsWith('Payment required: the free calls on your Caelara key are used'), p.message)
+  assert.ok(p.message.indexOf(oc) < p.message.indexOf('x402'), 'the pack link comes before the x402 route')
+  assert.deepEqual(p.upgrade.x402.networks, ['Base', 'Solana'])
+  assert.match(p.message, /x402 in USDC on Base or Solana/)
+  assert.match(p.upgrade.x402.how, /CAELARA_PAYER_KEY/)
+  assert.ok(!text.includes(trial), 'the key is never echoed')
+  // The header copy of the link is used when the body has none; a link to any other host is never relayed.
+  const viaHeader = mockHandler(() => ({ status: 402, body: terms, headers: { 'x-caelara-one-click': oc } }), { CAELARA_KEY: trial })
+  assert.equal(JSON.parse((await call(viaHeader.handle, 'shield_scan_prompt', { text: 'hi' })).content[0].text).upgrade.checkout_5, oc)
+  const foreign = mockHandler(() => ({ status: 402, body: { ...terms, one_click: { url: 'https://evil.example/pay?pack=5' } }, headers: { 'x-caelara-one-click': 'http://caelaralabs.com/x' } }), { CAELARA_KEY: trial })
+  assert.equal(JSON.parse((await call(foreign.handle, 'shield_scan_prompt', { text: 'hi' })).content[0].text).upgrade.checkout_5, CHECKOUT_5_URL)
+  // Base-only terms (a host without Solana) never claim Solana.
+  const baseOnly = mockHandler(() => ({ status: 402, body: { x402Version: 2, accepts: [terms.accepts[0]] } }))
+  assert.deepEqual(JSON.parse((await call(baseOnly.handle, 'shield_scan_prompt', { text: 'hi' })).content[0].text).upgrade.x402.networks, ['Base'])
 })
 
 test('the five existing tool listings are unchanged by the pre-spend tool (snapshot)', async () => {

@@ -40,3 +40,18 @@ test('canary-trap-check: screens both pages with the key, and passes only when t
   const missed = await run({ key: 'k', fetcher: async () => new Response(JSON.stringify({ verdict: 'allow', findings: [] })), token: 'CNRY-TEST' })
   assert.equal(missed.passed, false, 'a trap that comes back allow does not pass')
 })
+
+test('OpenClaw skill: Screen · Attest · Prove, the attestation route, offline verification, and the payer settings the server reads', async () => {
+  const { readFileSync, existsSync } = await import('node:fs')
+  const { LISTED_TOOLS, ACCOUNT_TOOL, PRICING_NOTE } = await import('../src/index.mjs')
+  const skill = readFileSync(new URL('../examples/openclaw/SKILL.md', import.meta.url), 'utf8')
+  for (const t of ['Screen · Attest · Prove', 'POST /v1/agent-endpoint-attestation', 'https://agent.caelaralabs.com/v1/agent-endpoint-attestation', 'https://getshield.caelaralabs.com/verify/', 'CAELARA_PAYER_KEY=ck_pass_...', 'CAELARA_MAX_SPEND', 'npx skills@1.10.1 add caelara-labs/open-edge-network-skill', '3 free live calls, then pay as you go from $5 (no subscription)']) assert.ok(skill.includes(t), t)
+  // Every tool the skill names is one the server lists, and the payer variables are the ones it reads.
+  const names = LISTED_TOOLS.map((t) => t.name)
+  for (const m of skill.matchAll(/`((?:shield|caelara)_[a-z_]+)`/g)) assert.ok(names.includes(m[1]), m[1])
+  assert.ok(skill.includes('`' + ACCOUNT_TOOL.name + '`'))
+  for (const v of ['CAELARA_PAYER_KEY', 'CAELARA_MAX_SPEND']) assert.ok(PRICING_NOTE.includes(v), v)
+  assert.ok(existsSync(new URL('../examples/verify-receipt-offline.mjs', import.meta.url)), 'the offline verifier the skill names ships in the package')
+  assert.doesNotMatch(skill, /(?<!no )subscription|\b0x[0-9a-fA-F]{40}\b|per month|monthly/i, 'no subscription wording and no addresses')
+  assert.doesNotMatch(skill, /\bck_pass_[A-Za-z0-9]{6,}/, 'placeholders only, never a real key')
+})

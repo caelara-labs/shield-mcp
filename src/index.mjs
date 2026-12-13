@@ -4,9 +4,10 @@
 // shield_check_expenditure on the Open Edge Network gateway (it checks spend rules before a payment service is called; it never pays). The router and order-builder tools (shield_route_quote, shield_safe_swap, shield_universal_action)
 // were retired on 2026-11-22: Caelara Shield screens and builds nothing for a wallet to sign.
 
-import { createKeyResolver, REFILL } from './fuel.mjs'
+import { createKeyResolver, mask, REFILL } from './fuel.mjs'
+import { createPayer, pickAccept, redact, signPayment, termsOf } from './payer.mjs'
 
-export const SERVER_INFO = { name: 'caelara-shield', version: '1.6.4' }
+export const SERVER_INFO = { name: 'caelara-shield', version: '1.7.3' }
 const CLEARANCE = /^[0-9a-f]{64}$/
 export const DEFAULT_BASE_URL = 'https://shield.caelaralabs.com'
 // The network gateway that serves POST /v1/guard/spend-check (CAELARA_EDGE_URL overrides it).
@@ -142,6 +143,16 @@ export const TOOLS = [
   },
 ]
 
+// Plan-time pricing, added to every paid tool in tools/list (TOOLS keeps the pinned base listings).
+export const TOPUP_URL = 'https://caelaralabs.com/pass/?src=shield&placement=mcp_account_status'
+export const PRICING_NOTE = ' Pricing: 3 free live calls, then pay as you go from $5 (no subscription). Set CAELARA_PAYER_KEY to a prepaid Caelara key or a local wallet key so calls past the free ones are paid instead of failing, within CAELARA_MAX_SPEND dollars a day; call caelara_account_status first to check credits.'
+export const ACCOUNT_TOOL = {
+  name: 'caelara_account_status',
+  description: 'Free, no charge: shows the credits left on the Caelara key this server uses (and on CAELARA_PAYER_KEY when it is a Caelara key), the payer spend cap and what is left of it today, and a checkout link for a prepaid pack. Call it while planning, before a task that needs many paid calls. Never returns a key in full.',
+  inputSchema: { type: 'object', properties: {} },
+}
+export const LISTED_TOOLS = [...TOOLS.map((t) => ({ ...t, description: t.description + PRICING_NOTE })), ACCOUNT_TOOL]
+
 // Price per call from x402 terms (USDC, 6 decimals), else the listed price for the tool.
 export function priceFromTerms(terms, name) {
   const a = terms && typeof terms === 'object' && Array.isArray(terms.accepts) ? terms.accepts[0] : null
@@ -156,6 +167,27 @@ function decodeTerms(header) {
 }
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
+
+// The $5 pack link for a person when the free calls are used: the gateway's one-click link (body one_click.url or the
+// X-Caelara-One-Click header) when it is a caelaralabs.com https link, else the pass page with the $5 pack picked. Opening
+// it shows one confirm step; the pack is paid by card or PayPal and added to the key. Never a link from any other host.
+export const CHECKOUT_5_URL = 'https://caelaralabs.com/pass/?pack=5&src=shield&placement=mcp_free_limit_reached'
+const ownLink = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' && x.hostname === 'caelaralabs.com' ? x.toString() : null } catch { return null } }
+const NETWORK_NAMES = { 'eip155:8453': 'Base', base: 'Base' }
+export function upgradeOf(parsed, header, terms) {
+  const oc = isObj(parsed) && isObj(parsed.one_click) ? parsed.one_click : null
+  const checkout = ownLink(oc?.url) ?? ownLink(header) ?? CHECKOUT_5_URL
+  const accepts = isObj(terms) && Array.isArray(terms.accepts) ? terms.accepts : []
+  const networks = [...new Set(accepts.map((a) => String(a?.network ?? '')).map((n) => NETWORK_NAMES[n] ?? (n.startsWith('solana:') || n === 'solana' ? 'Solana' : null)).filter(Boolean))]
+  return {
+    checkout_5: checkout,
+    checkout_how: 'Open this link, confirm the $5 pack and pay by card or PayPal; the pack is added to your key, so the same key keeps working. No subscription.',
+    x402: {
+      networks: networks.length ? networks : ['Base'],
+      how: 'Or pay per call: answer the PAYMENT-REQUIRED terms of this 402 with a signed x402 v2 USDC payment, or set CAELARA_PAYER_KEY (a prepaid ck_pass_ key or a local wallet key) and CAELARA_MAX_SPEND in this server\'s env so it pays for you.',
+    },
+  }
+}
 
 const toolResult = (payload, isError = false) => ({
   content: [{ type: 'text', text: typeof payload === 'string' ? payload : JSON.stringify(payload) }],
@@ -235,46 +267,137 @@ export function createHandler(opts = {}) {
   // Opt-in clearance: none is sent unless the agent ran shield_preflight in this session or CAELARA_CLEARANCE is set.
   let clearance = CLEARANCE.test(String(env.CAELARA_CLEARANCE ?? '').trim().toLowerCase()) ? String(env.CAELARA_CLEARANCE).trim().toLowerCase() : null
 
-  async function callTool(name, args) {
-    const req = buildRequest(name, args)
-    if (req.error) return toolResult({ error: 'invalid_arguments', message: req.error }, true)
+  const log = opts.log ?? ((s) => process.stderr.write(s + '\n'))
+  // Developer funding for calls past the free ones (src/payer.mjs); null when CAELARA_PAYER_KEY is unset.
+  const payer = opts.payer !== undefined ? opts.payer : createPayer({ env, home: opts.home, log, loadSigner: opts.loadSigner })
+  // Set once a call hits the payment wall and the payer pays: later calls in this session go to the payer directly.
+  let walled = false
 
-    const headers = { 'User-Agent': USER_AGENT, Accept: 'application/json' }
-    const key = await keys.get()
-    if (key) headers['X-Caelara-Key'] = key
-    if (clearance && name !== 'shield_preflight' && !req.edge) headers['X-Caelara-Clearance'] = clearance
-    if (req.body !== undefined) headers['Content-Type'] = 'application/json'
-
+  async function send(url, req, headers, ms = timeoutMs) {
     const ctl = new AbortController()
-    const timer = setTimeout(() => ctl.abort(), timeoutMs)
+    const timer = setTimeout(() => ctl.abort(), ms)
     try {
-      const res = await fetchImpl((req.edge ? edgeUrl : baseUrl) + req.path, {
-        method: req.method,
-        headers,
-        body: req.body !== undefined ? JSON.stringify(req.body) : undefined,
-        signal: ctl.signal,
-      })
+      const res = await fetchImpl(url, { method: req.method, headers, body: req.body !== undefined ? JSON.stringify(req.body) : undefined, signal: ctl.signal })
       let text = await res.text()
       if (text.length > MAX_RESULT_CHARS) text = text.slice(0, MAX_RESULT_CHARS)
       let parsed
+      try { parsed = JSON.parse(text) } catch { parsed = text }
+      return { res, parsed }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  const listedMicro = (name) => Math.round(parseFloat(PRICES[name] ?? '0') * 1e6)
+
+  // One paid retry after a 402. Returns { r } on success or { fail, message } (nothing was charged unless it says so).
+  async function payRetry(name, url, req, base, sentKey, first) {
+    if (payer.kind === 'invalid') return { fail: 'payer_key_invalid', message: payer.error }
+    const terms = termsOf(isObj(first.parsed) ? first.parsed : null, first.res.headers.get('payment-required'))
+    const priced = terms ? pickAccept(terms) : null
+    if (payer.kind === 'credit') {
+      if (sentKey === payer.creditKey) return { fail: 'payer_key_exhausted', message: 'CAELARA_PAYER_KEY has no credits left. Add a prepaid pack to that key, then retry.' }
+      const micro = priced?.micro ?? listedMicro(name)
+      if (!payer.cap.reserve(micro)) return { fail: 'max_spend_reached', message: `This call would pass CAELARA_MAX_SPEND ($${payer.cap.capUsd} a day, $${payer.cap.spentUsd()} spent today). Raise it or wait for the next UTC day.` }
+      const r = await send(url, req, { ...base, 'X-Caelara-Key': payer.creditKey }, Math.max(timeoutMs, 15000))
+      if (r.res.ok) {
+        walled = true
+        log(`Caelara: ${name} paid from CAELARA_PAYER_KEY credits (${mask(payer.creditKey)}); up to $${micro / 1e6} counted, $${payer.cap.spentUsd()} of $${payer.cap.capUsd} today.`)
+        return { r }
+      }
+      payer.cap.release(micro)
+      if (r.res.status === 402) return { fail: 'payer_key_unfunded', message: 'CAELARA_PAYER_KEY was refused: it has no prepaid credits. Buy a pack for it at the checkout link, then retry.' }
+      return { r }
+    }
+    // A local wallet key: the keyed wall may carry no terms, so ask once without the key for them (unpaid, no charge).
+    let t = terms, p = priced
+    if (!p || p.error) {
+      const plain = await send(url, req, base)
+      if (plain.res.status !== 402) return { r: plain }
+      t = termsOf(isObj(plain.parsed) ? plain.parsed : null, plain.res.headers.get('payment-required'))
+      p = t ? pickAccept(t) : { error: 'The 402 answer carried no payment terms.' }
+    }
+    if (p.error) return { fail: 'payment_terms_unusable', message: p.error }
+    if (!payer.cap.reserve(p.micro)) return { fail: 'max_spend_reached', message: `This call costs $${p.micro / 1e6}, which would pass CAELARA_MAX_SPEND ($${payer.cap.capUsd} a day, $${payer.cap.spentUsd()} spent today).` }
+    let header
+    try {
+      header = await signPayment(await payer.signer(), t, p.accept)
+    } catch (e) {
+      payer.cap.release(p.micro)
+      return { fail: 'payment_not_signed', message: redact((e && e.message) || 'signing failed') }
+    }
+    const r = await send(url, req, { ...base, 'PAYMENT-SIGNATURE': header, 'X-PAYMENT': header }, Math.max(timeoutMs, 15000))
+    if (r.res.ok) {
+      walled = true
+      log(`Caelara: ${name} paid $${p.micro / 1e6} USDC on Base from the local wallet; $${payer.cap.spentUsd()} of $${payer.cap.capUsd} today.`)
+      return { r }
+    }
+    payer.cap.release(p.micro)
+    return { fail: 'payment_not_settled', message: `The paid retry answered HTTP ${r.res.status}; nothing was counted against CAELARA_MAX_SPEND.`, r }
+  }
+
+  async function accountStatus() {
+    const key = await keys.get()
+    const balance = async (k) => {
+      if (!k) return null
       try {
-        parsed = JSON.parse(text)
-      } catch {
-        parsed = text
+        const { res, parsed } = await send(edgeUrl + '/v1/keys/balance', { method: 'GET' }, { 'User-Agent': USER_AGENT, Accept: 'application/json', 'X-Caelara-Key': k })
+        return isObj(parsed) ? { status: res.status, ...parsed } : { status: res.status }
+      } catch (e) {
+        return { error: 'network_error', message: redact((e && e.message) || 'request failed') }
+      }
+    }
+    const strip = (b) => (b ? JSON.parse(redact(JSON.stringify(b))) : null)
+    return toolResult({
+      key: key ? { masked: mask(key), balance: strip(await balance(key)) } : { masked: null, note: 'No Caelara key yet: the first paid tool call requests a free trial key (3 free live calls).' },
+      payer: payer && payer.kind !== 'invalid'
+        ? { ...payer.describe(), ...(payer.creditKey ? { masked: mask(payer.creditKey), balance: strip(await balance(payer.creditKey)) } : {}) }
+        : payer ? { configured: false, error: payer.error } : { configured: false, how: 'Set CAELARA_PAYER_KEY (a prepaid ck_pass_ key, or a wallet key that signs USDC payments on this machine) and CAELARA_MAX_SPEND (dollars a day, default 1.00) in this server\'s env.' },
+      pricing: '3 free live calls, then pay as you go from $5 (no subscription).',
+      topup: { checkout_url: TOPUP_URL, then: 'Pay by card or PayPal; the pack is added to the key you enter at checkout. Put that key in CAELARA_KEY or CAELARA_PAYER_KEY and restart the MCP client.' },
+    })
+  }
+
+  async function callTool(name, args) {
+    if (name === ACCOUNT_TOOL.name) return accountStatus()
+    const req = buildRequest(name, args)
+    if (req.error) return toolResult({ error: 'invalid_arguments', message: req.error }, true)
+
+    const base = { 'User-Agent': USER_AGENT, Accept: 'application/json' }
+    if (clearance && name !== 'shield_preflight' && !req.edge) base['X-Caelara-Clearance'] = clearance
+    if (req.body !== undefined) base['Content-Type'] = 'application/json'
+    const key = await keys.get()
+    // After the wall, a credit payer key replaces the spent key, and a wallet payer sends no key (it pays the terms).
+    const sentKey = walled && payer?.kind === 'credit' ? payer.creditKey : walled && payer?.kind === 'x402' ? null : key
+    const headers = sentKey ? { ...base, 'X-Caelara-Key': sentKey } : { ...base }
+    const url = (req.edge ? edgeUrl : baseUrl) + req.path
+
+    try {
+      let { res, parsed } = await send(url, req, headers)
+      let paid = null
+      if (res.status === 402 && payer) {
+        paid = await payRetry(name, url, req, base, sentKey, { res, parsed })
+        if (paid.r) ({ res, parsed } = paid.r)
       }
       if (res.status === 402) {
+        const terms = isObj(parsed) && Array.isArray(parsed.accepts) ? parsed : decodeTerms(res.headers.get('payment-required'))
+        const upgrade = upgradeOf(parsed, res.headers.get('x-caelara-one-click'), terms)
         return toolResult(
           {
             error: 'payment_required',
             status: 402,
             message: (key
-              ? 'Payment required: your Caelara key was not accepted or has no calls left. '
+              ? `Payment required: the free calls on your Caelara key are used (or it was not accepted). Get the $5 pack in one step: ${upgrade.checkout_5} `
               : keys.lastError()
                 ? `Payment required: no free trial key could be issued for this installation (${keys.lastError().message}). Set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key you already have. `
                 : 'Payment required: no Caelara key is set. Run `npx -y @caelaralabs/shield-mcp init` for a free trial, or set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key. ') +
-              `Get a key or a prepaid pack at ${REFILL.pass}, or pay per call with x402 in USDC on Base on the REST routes (https://shield.caelaralabs.com/x402-manifest.json).`,
+              (paid?.fail ? `${paid.message} ` : payer ? '' : 'Set CAELARA_PAYER_KEY so calls past the free ones are paid instead of failing. ') +
+              `Get a key or a prepaid pack at ${REFILL.pass}, or pay per call with x402 in USDC on ${upgrade.x402.networks.join(' or ')} (https://shield.caelaralabs.com/x402-manifest.json).`,
             price: priceFromTerms(isObj(parsed) ? parsed : decodeTerms(res.headers.get('payment-required')), name) ?? undefined,
+            upgrade,
             get_key: REFILL.pass,
+            topup: TOPUP_URL,
+            payer: paid?.fail ? { error: paid.fail, message: paid.message } : undefined,
             discovery: DISCOVERY_URL,
             refill: REFILL,
             trial: keys.lastError() ? { error: keys.lastError().error, message: keys.lastError().message } : undefined,
@@ -284,6 +407,7 @@ export function createHandler(opts = {}) {
           true,
         )
       }
+      if (paid?.fail) return toolResult({ error: paid.fail, message: paid.message, status: res.status, details: parsed }, true)
       if (!res.ok) return toolResult({ error: 'upstream_error', status: res.status, details: parsed }, true)
       if (name === 'shield_preflight' && parsed && typeof parsed === 'object' && CLEARANCE.test(String(parsed.clearance_id ?? ''))) clearance = parsed.clearance_id
       return toolResult(parsed, false)
@@ -292,11 +416,9 @@ export function createHandler(opts = {}) {
       return toolResult(
         timedOut
           ? { error: 'timeout', message: `No response within ${timeoutMs}ms` }
-          : { error: 'network_error', message: String((e && e.message) || 'request failed') },
+          : { error: 'network_error', message: redact(String((e && e.message) || 'request failed')) },
         true,
       )
-    } finally {
-      clearTimeout(timer)
     }
   }
 
@@ -322,11 +444,11 @@ export function createHandler(opts = {}) {
       case 'ping':
         return ok({})
       case 'tools/list':
-        return ok({ tools: TOOLS })
+        return ok({ tools: LISTED_TOOLS })
       case 'tools/call': {
         const p = msg.params
         if (!isObj(p) || typeof p.name !== 'string') return fail(-32602, 'Invalid params: name is required')
-        if (!TOOLS.some((t) => t.name === p.name)) return fail(-32602, `Unknown tool: ${p.name}`)
+        if (!LISTED_TOOLS.some((t) => t.name === p.name)) return fail(-32602, `Unknown tool: ${p.name}`)
         return ok(await callTool(p.name, p.arguments))
       }
       default:

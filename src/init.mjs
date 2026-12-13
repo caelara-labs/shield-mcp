@@ -1,5 +1,5 @@
 // npx @caelaralabs/shield-mcp init [--email you@company.com] [--config <path>] [--dry-run] [--no-verify]
-// First-Call Fuel: gets a free ck_trial_ key (50 calls, 7 days, no card) for this installation, or with --email for that
+// First-Call Fuel: gets a free ck_trial_ key (3 free live calls, no card) for this installation, or with --email for that
 // address, and stores it in ~/.caelaralabs/credentials.json (0600). Then writes the MCP server entry into an MCP client config
 // file (default ~/.cursor/mcp.json, or any mcpServers JSON file with --config) and checks that the Shield host answers.
 // The client config never contains the key: the server reads the credentials file. The terminal shows the key masked.
@@ -31,6 +31,19 @@ export function parseArgs(argv) {
   if (o.config !== null && !o.config) return { error: '--config needs a file path' }
   return o
 }
+
+// The MCP client entry with the optional funding variables (src/payer.mjs), for --print-config and the init summary.
+// CAELARA_PAYER_KEY: a prepaid Caelara key (ck_pass_...) or a wallet key that signs USDC payments on this machine only.
+export function configTemplate() {
+  return { mcpServers: { [SERVER_NAME]: { command: 'npx', args: ['-y', '@caelaralabs/shield-mcp'], env: { CAELARA_PAYER_KEY: '<optional: ck_pass_... prepaid key, or a 0x wallet key that never leaves this machine>', CAELARA_MAX_SPEND: '1.00' } } } }
+}
+export const PAYER_HINT = [
+  'Keep agents working past the 3 free live calls: add to the "caelara-shield" entry',
+  '  "env": { "CAELARA_PAYER_KEY": "ck_pass_...", "CAELARA_MAX_SPEND": "1.00" }',
+  'CAELARA_PAYER_KEY is a prepaid key (packs from $5, no subscription: ' + REFILL.pass + ') or a wallet key that signs',
+  'USDC payments on this machine only (run with viem: npx -y -p @caelaralabs/shield-mcp -p viem shield-mcp).',
+  'CAELARA_MAX_SPEND caps paid calls in dollars a day (default 1.00). Full template: npx -y @caelaralabs/shield-mcp --print-config',
+]
 
 // The client entry carries no key: the server finds it in ~/.caelaralabs/credentials.json (or CAELARA_KEY).
 export function mergeConfig(existing) {
@@ -108,6 +121,7 @@ export async function runInit(argv = [], io = {}) {
       if (!res.ok) return 1
     } catch { err(`Connectivity check failed: ${VERIFY_URL} did not answer.`); return 1 }
   }
+  for (const line of PAYER_HINT) out(line)
   out('Done. Restart your MCP client to load the server.')
   return 0
 }

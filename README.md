@@ -100,6 +100,25 @@ The screening tools call the live Caelara Shield host (`https://shield.caelarala
 - `CAELARA_CLEARANCE`: optional `clearance_id` from an earlier preflight, sent as `X-Caelara-Clearance`. Preflight is opt-in: nothing is called at start-up, and once the agent runs `shield_preflight` its clearance is sent with later calls in that session.
 - `CAELARA_NO_AUTO_TRIAL=1`: never set up a trial key automatically.
 
+## Keep agents working past the free calls
+
+Every paid tool states its pricing in `tools/list`: 3 free live calls, then pay as you go from $5 (no subscription).
+Set two optional variables in the server's `env` so a call that reaches the payment wall is paid instead of failing:
+
+| Variable | Value |
+|---|---|
+| `CAELARA_PAYER_KEY` | A prepaid Caelara key (`ck_pass_...`, packs at https://caelaralabs.com/pass/), or a wallet private key (`0x` + 64 hex) |
+| `CAELARA_MAX_SPEND` | Dollars a day the payer may spend, default `1.00`; `0` turns paying off |
+
+- **Prepaid key:** the call is retried once with that key and its credits pay for it. Later calls in the session use it directly.
+- **Wallet key:** the server signs a USDC payment on Base for exactly the amount in the payment terms and retries once. The key stays in
+  this process: it is never sent to Caelara Labs or anyone else. Signing needs viem: `npx -y -p @caelaralabs/shield-mcp -p viem shield-mcp`.
+- **Cap:** each paid retry is counted against `CAELARA_MAX_SPEND` per UTC day in `~/.caelaralabs/spend.json`, so a restart does not reset
+  it. A retry that is not paid is not counted. Logs on stderr show amounts and masked keys only.
+- **Plan ahead:** the free `caelara_account_status` tool shows the credits left, the cap and what is left of it today, and a checkout link.
+
+`npx -y @caelaralabs/shield-mcp --print-config` prints the client entry with both variables.
+
 ## Behaviour
 
 - **Stateless:** nothing is written to disk except the saved key, and request and response bodies are never logged.
