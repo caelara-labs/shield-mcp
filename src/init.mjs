@@ -40,7 +40,7 @@ export function configTemplate() {
 export const PAYER_HINT = [
   'Keep agents working past the 3 free live calls: add to the "caelara-shield" entry',
   '  "env": { "CAELARA_PAYER_KEY": "ck_pass_...", "CAELARA_MAX_SPEND": "1.00" }',
-  'CAELARA_PAYER_KEY is a prepaid key (packs from $5, no subscription: ' + REFILL.pass + ') or a wallet key that signs',
+  'CAELARA_PAYER_KEY is a prepaid key (packs from $1, no subscription: ' + REFILL.pass + ') or a wallet key that signs',
   'USDC payments on this machine only (run with viem: npx -y -p @caelaralabs/shield-mcp -p viem shield-mcp).',
   'CAELARA_MAX_SPEND caps paid calls in dollars a day (default 1.00). Full template: npx -y @caelaralabs/shield-mcp --print-config',
 ]

@@ -45,7 +45,7 @@ test('OpenClaw skill: Screen · Attest · Prove, the attestation route, offline 
   const { readFileSync, existsSync } = await import('node:fs')
   const { LISTED_TOOLS, ACCOUNT_TOOL, PRICING_NOTE } = await import('../src/index.mjs')
   const skill = readFileSync(new URL('../examples/openclaw/SKILL.md', import.meta.url), 'utf8')
-  for (const t of ['Screen · Attest · Prove', 'POST /v1/agent-endpoint-attestation', 'https://agent.caelaralabs.com/v1/agent-endpoint-attestation', 'https://getshield.caelaralabs.com/verify/', 'CAELARA_PAYER_KEY=ck_pass_...', 'CAELARA_MAX_SPEND', 'npx skills@1.10.1 add caelara-labs/open-edge-network-skill', '3 free live calls, then pay as you go from $5 (no subscription)']) assert.ok(skill.includes(t), t)
+  for (const t of ['Screen · Attest · Prove', 'POST /v1/agent-endpoint-attestation', 'https://agent.caelaralabs.com/v1/agent-endpoint-attestation', 'https://getshield.caelaralabs.com/verify/', 'CAELARA_PAYER_KEY=ck_pass_...', 'CAELARA_MAX_SPEND', 'npx skills@1.10.1 add caelara-labs/open-edge-network-skill', '3 free live calls, then pay as you go from $1 (no subscription)']) assert.ok(skill.includes(t), t)
   // Every tool the skill names is one the server lists, and the payer variables are the ones it reads.
   const names = LISTED_TOOLS.map((t) => t.name)
   for (const m of skill.matchAll(/`((?:shield|caelara)_[a-z_]+)`/g)) assert.ok(names.includes(m[1]), m[1])

@@ -7,7 +7,7 @@
 import { createKeyResolver, mask, REFILL } from './fuel.mjs'
 import { createPayer, pickAccept, redact, signPayment, termsOf } from './payer.mjs'
 
-export const SERVER_INFO = { name: 'caelara-shield', version: '1.7.3' }
+export const SERVER_INFO = { name: 'caelara-shield', version: '1.7.4' }
 const CLEARANCE = /^[0-9a-f]{64}$/
 export const DEFAULT_BASE_URL = 'https://shield.caelaralabs.com'
 // The network gateway that serves POST /v1/guard/spend-check (CAELARA_EDGE_URL overrides it).
@@ -145,7 +145,7 @@ export const TOOLS = [
 
 // Plan-time pricing, added to every paid tool in tools/list (TOOLS keeps the pinned base listings).
 export const TOPUP_URL = 'https://caelaralabs.com/pass/?src=shield&placement=mcp_account_status'
-export const PRICING_NOTE = ' Pricing: 3 free live calls, then pay as you go from $5 (no subscription). Set CAELARA_PAYER_KEY to a prepaid Caelara key or a local wallet key so calls past the free ones are paid instead of failing, within CAELARA_MAX_SPEND dollars a day; call caelara_account_status first to check credits.'
+export const PRICING_NOTE = ' Pricing: 3 free live calls, then pay as you go from $1 (no subscription). Set CAELARA_PAYER_KEY to a prepaid Caelara key or a local wallet key so calls past the free ones are paid instead of failing, within CAELARA_MAX_SPEND dollars a day; call caelara_account_status first to check credits.'
 export const ACCOUNT_TOOL = {
   name: 'caelara_account_status',
   description: 'Free, no charge: shows the credits left on the Caelara key this server uses (and on CAELARA_PAYER_KEY when it is a Caelara key), the payer spend cap and what is left of it today, and a checkout link for a prepaid pack. Call it while planning, before a task that needs many paid calls. Never returns a key in full.',
@@ -168,20 +168,24 @@ function decodeTerms(header) {
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
-// The $5 pack link for a person when the free calls are used: the gateway's one-click link (body one_click.url or the
+// The $1 starter pack link (checkout_1: body starter_pack.url, else the pass page) and the $5 pack link (checkout_5) for a
+// person when the free calls are used. checkout_5 is the gateway's one-click link (body one_click.url or the
 // X-Caelara-One-Click header) when it is a caelaralabs.com https link, else the pass page with the $5 pack picked. Opening
 // it shows one confirm step; the pack is paid by card or PayPal and added to the key. Never a link from any other host.
+export const CHECKOUT_1_URL = 'https://caelaralabs.com/pass/?pack=1&src=shield&placement=mcp_free_limit_reached'
 export const CHECKOUT_5_URL = 'https://caelaralabs.com/pass/?pack=5&src=shield&placement=mcp_free_limit_reached'
 const ownLink = (u) => { try { const x = new URL(String(u)); return x.protocol === 'https:' && x.hostname === 'caelaralabs.com' ? x.toString() : null } catch { return null } }
 const NETWORK_NAMES = { 'eip155:8453': 'Base', base: 'Base' }
 export function upgradeOf(parsed, header, terms) {
   const oc = isObj(parsed) && isObj(parsed.one_click) ? parsed.one_click : null
+  const starter = ownLink(isObj(parsed) && isObj(parsed.starter_pack) ? parsed.starter_pack.url : null) ?? CHECKOUT_1_URL
   const checkout = ownLink(oc?.url) ?? ownLink(header) ?? CHECKOUT_5_URL
   const accepts = isObj(terms) && Array.isArray(terms.accepts) ? terms.accepts : []
   const networks = [...new Set(accepts.map((a) => String(a?.network ?? '')).map((n) => NETWORK_NAMES[n] ?? (n.startsWith('solana:') || n === 'solana' ? 'Solana' : null)).filter(Boolean))]
   return {
+    checkout_1: starter,
     checkout_5: checkout,
-    checkout_how: 'Open this link, confirm the $5 pack and pay by card or PayPal; the pack is added to your key, so the same key keeps working. No subscription.',
+    checkout_how: 'Open checkout_1 for the $1 starter pack (5,000 EGU) or checkout_5 for the $5 pack, confirm it and pay by card or PayPal; the pack is added to your key, so the same key keeps working. No subscription.',
     x402: {
       networks: networks.length ? networks : ['Base'],
       how: 'Or pay per call: answer the PAYMENT-REQUIRED terms of this 402 with a signed x402 v2 USDC payment, or set CAELARA_PAYER_KEY (a prepaid ck_pass_ key or a local wallet key) and CAELARA_MAX_SPEND in this server\'s env so it pays for you.',
@@ -353,7 +357,7 @@ export function createHandler(opts = {}) {
       payer: payer && payer.kind !== 'invalid'
         ? { ...payer.describe(), ...(payer.creditKey ? { masked: mask(payer.creditKey), balance: strip(await balance(payer.creditKey)) } : {}) }
         : payer ? { configured: false, error: payer.error } : { configured: false, how: 'Set CAELARA_PAYER_KEY (a prepaid ck_pass_ key, or a wallet key that signs USDC payments on this machine) and CAELARA_MAX_SPEND (dollars a day, default 1.00) in this server\'s env.' },
-      pricing: '3 free live calls, then pay as you go from $5 (no subscription).',
+      pricing: '3 free live calls, then pay as you go from $1 (no subscription).',
       topup: { checkout_url: TOPUP_URL, then: 'Pay by card or PayPal; the pack is added to the key you enter at checkout. Put that key in CAELARA_KEY or CAELARA_PAYER_KEY and restart the MCP client.' },
     })
   }
@@ -387,7 +391,7 @@ export function createHandler(opts = {}) {
             error: 'payment_required',
             status: 402,
             message: (key
-              ? `Payment required: the free calls on your Caelara key are used (or it was not accepted). Get the $5 pack in one step: ${upgrade.checkout_5} `
+              ? `Payment required: the free calls on your Caelara key are used (or it was not accepted). Get the $1 starter pack in one step: ${upgrade.checkout_1} `
               : keys.lastError()
                 ? `Payment required: no free trial key could be issued for this installation (${keys.lastError().message}). Set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key you already have. `
                 : 'Payment required: no Caelara key is set. Run `npx -y @caelaralabs/shield-mcp init` for a free trial, or set CAELARA_KEY to a trial (ck_trial_), free developer (ck_edge_) or prepaid (ck_pass_) key. ') +

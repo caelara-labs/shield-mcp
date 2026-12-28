@@ -183,7 +183,7 @@ test('tools/list: every paid tool states plan-time pricing; the base listings st
   assert.equal(tools.length, TOOLS.length + 1)
   for (const t of tools.slice(0, TOOLS.length)) {
     assert.ok(t.description.endsWith(PRICING_NOTE), t.name)
-    assert.match(t.description, /3 free live calls, then pay as you go from \$5 \(no subscription\)/)
+    assert.match(t.description, /3 free live calls, then pay as you go from \$1 \(no subscription\)/)
     assert.match(t.description, /CAELARA_PAYER_KEY/)
   }
   assert.deepEqual(tools.at(-1), ACCOUNT_TOOL)

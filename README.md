@@ -4,7 +4,7 @@
 [![ci](https://github.com/caelara-labs/shield-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/caelara-labs/shield-mcp/actions/workflows/ci.yml)
 [![caelara-labs/shield-mcp MCP server](https://glama.ai/mcp/servers/caelara-labs/shield-mcp/badges/score.svg)](https://glama.ai/mcp/servers/caelara-labs/shield-mcp)
 
-**Caelara Shield by Caelara Labs: a pre-execution firewall for AI agents, as an MCP server.** Powered by Caelara Labs (https://caelaralabs.com) · Software that decides, never custody.
+**Caelara Shield by Caelara Labs: a pre-execution firewall for AI agents, as an MCP server.** Powered by Caelara Labs (https://caelaralabs.com) · Software that decides and proves, never custody.
 
 A stdio [Model Context Protocol](https://modelcontextprotocol.io) server that lets an agent check what it is about to read or do before it acts. It screens:
 
@@ -102,7 +102,7 @@ The screening tools call the live Caelara Shield host (`https://shield.caelarala
 
 ## Keep agents working past the free calls
 
-Every paid tool states its pricing in `tools/list`: 3 free live calls, then pay as you go from $5 (no subscription).
+Every paid tool states its pricing in `tools/list`: 3 free live calls, then pay as you go from $1 (no subscription).
 Set two optional variables in the server's `env` so a call that reaches the payment wall is paid instead of failing:
 
 | Variable | Value |
