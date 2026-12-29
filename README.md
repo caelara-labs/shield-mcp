@@ -3,6 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@caelaralabs/shield-mcp?label=npm&color=7FC8A0)](https://www.npmjs.com/package/@caelaralabs/shield-mcp)
 [![ci](https://github.com/caelara-labs/shield-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/caelara-labs/shield-mcp/actions/workflows/ci.yml)
 [![caelara-labs/shield-mcp MCP server](https://glama.ai/mcp/servers/caelara-labs/shield-mcp/badges/score.svg)](https://glama.ai/mcp/servers/caelara-labs/shield-mcp)
+[![OEN Verified](https://github.com/caelara-labs/shield-mcp/actions/workflows/oen-trust-audit.yml/badge.svg)](https://caelaralabs.com/audit/)
 
 **Caelara Shield by Caelara Labs: a pre-execution firewall for AI agents, as an MCP server.** Powered by Caelara Labs (https://caelaralabs.com) · Software that decides and proves, never custody.
 
